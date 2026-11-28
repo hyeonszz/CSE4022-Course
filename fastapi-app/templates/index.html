@@ -4,32 +4,41 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>To-Do List</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
     <style>
         :root {
-            --bg: #f6f3ee;
-            --surface: #fffdf9;
-            --ink: #2a2622;
-            --muted: #7a7368;
-            --line: #e6e0d5;
-            --accent: #b4532a;
-            --accent-soft: #f6e6dc;
-            --ok: #3f7a58;
-            --warn: #b7791f;
+            --bg: #f1f5ef;
+            --surface: #fbfdfa;
+            --ink: #1c2a22;
+            --muted: #66766b;
+            --line: #dbe4da;
+            --accent: #2d6a4f;
+            --accent-soft: #dff0e5;
+            --on-accent: #ffffff;
+            --ok: #2d6a4f;
+            --warn: #a8690a;
             --danger: #b42318;
-            --focus: #b4532a;
+            --flag-bg: #fbe8c4;
+            --flag-ink: #7a4a00;
+            --focus: #2d6a4f;
         }
         :root[data-theme="dark"] {
-            --bg: #1a1816;
-            --surface: #24211e;
-            --ink: #efe9e0;
-            --muted: #a39a8d;
-            --line: #3a352f;
-            --accent: #e8825a;
-            --accent-soft: #3a2a21;
-            --ok: #6fb78d;
+            --bg: #111a15;
+            --surface: #18241d;
+            --ink: #e5efe7;
+            --muted: #9db0a3;
+            --line: #2b3b31;
+            --accent: #7fcaa0;
+            --accent-soft: #223a2d;
+            --on-accent: #0e1a13;
+            --ok: #7fcaa0;
             --warn: #e0a94a;
             --danger: #f07b6e;
-            --focus: #e8825a;
+            --flag-bg: #4a3a14;
+            --flag-ink: #f3d08a;
+            --focus: #7fcaa0;
         }
         * { box-sizing: border-box; }
         html { -webkit-text-size-adjust: 100%; }
@@ -37,7 +46,8 @@
             margin: 0;
             background: var(--bg);
             color: var(--ink);
-            font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+            font-family: "IBM Plex Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+            font-variant-numeric: tabular-nums;
             font-size: 16px;
             line-height: 1.5;
         }
@@ -50,8 +60,8 @@
 
         /* ── 머리말 ───────────────────────────── */
         .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
-        .app-name { margin: 0 0 4px; font-size: 13px; letter-spacing: .04em; color: var(--muted); }
-        .today { margin: 0; font-size: 28px; line-height: 1.25; font-weight: 700; letter-spacing: -.01em; }
+        .app-name { margin: 0 0 6px; font-size: 13px; font-weight: 600; letter-spacing: .06em; color: var(--accent); }
+        .today { margin: 0; font-size: 30px; line-height: 1.3; font-weight: 700; letter-spacing: -.03em; }
         .summary { margin: 8px 0 0; color: var(--muted); font-size: 15px; }
         .summary strong { color: var(--ink); font-weight: 600; }
         .icon-btn {
@@ -67,7 +77,7 @@
 
         /* ── 입력 ───────────────────────────── */
         .composer { margin-top: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 6px; }
-        .composer:focus-within { border-color: var(--muted); }
+        .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
         .composer-row { display: flex; gap: 6px; align-items: center; }
         .composer input[type="text"] { border: 0; background: transparent; padding: 12px; width: 100%; min-width: 0; }
         .composer input[type="text"]:focus-visible { outline: none; }
@@ -77,8 +87,8 @@
             font-size: 14px; white-space: nowrap;
         }
         .btn:hover { color: var(--ink); background: var(--bg); }
-        .btn.primary { background: var(--ink); color: var(--surface); font-weight: 600; }
-        .btn.primary:hover { opacity: .88; background: var(--ink); }
+        .btn.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+        .btn.primary:hover { opacity: .9; background: var(--accent); color: var(--on-accent); }
         .hint { margin: 0; padding: 0 12px 8px; font-size: 13px; color: var(--muted); min-height: 1.4em; }
         .hint:empty { display: none; }
         .chips { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -101,7 +111,7 @@
         .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
         .seg button { border: 0; background: transparent; padding: 8px 14px; font-size: 14px; color: var(--muted); }
         .seg button + button { border-left: 1px solid var(--line); }
-        .seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+        .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 
         /* ── 보기 도구 ───────────────────────────── */
         .tools { margin-top: 28px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -113,9 +123,10 @@
         .tools select { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 8px 10px; font-size: 14px; color: var(--muted); }
 
         /* ── 목록 ───────────────────────────── */
-        .group { margin-top: 24px; }
+        .group { margin-top: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 2px 18px; }
+        .group ul .item:last-child { border-bottom: 0; }
         .group-head {
-            display: flex; align-items: baseline; gap: 8px; width: 100%; border: 0; background: none; padding: 0 0 6px; text-align: left;
+            display: flex; align-items: baseline; gap: 8px; width: 100%; border: 0; background: none; padding: 14px 0 8px; text-align: left;
             border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: .02em;
         }
         .group-head .count { font-weight: 400; }
@@ -138,7 +149,7 @@
         .body { flex: 1; min-width: 0; }
         .title { word-break: break-word; font-size: 16px; }
         .title .flag { font-size: 12px; font-weight: 700; margin-right: 6px; padding: 1px 6px; border-radius: 4px; vertical-align: 1px; }
-        .flag.high { background: var(--accent-soft); color: var(--accent); }
+        .flag.high { background: var(--flag-bg); color: var(--flag-ink); }
         .flag.low { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
         .meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 2px; word-break: break-word; }
         .due { font-weight: 600; }
@@ -175,8 +186,7 @@
             background: var(--ink); color: var(--surface); border-radius: 12px; padding: 12px 16px; font-size: 14px;
             box-shadow: 0 8px 24px rgba(0, 0, 0, .25);
         }
-        .toast button { border: 0; background: none; color: var(--accent); font-weight: 700; padding: 0; }
-        :root[data-theme="dark"] .toast button { color: var(--accent); }
+        .toast button { border: 0; background: none; color: #9fe0bb; font-weight: 700; padding: 0; }
         .toast button:hover { text-decoration: underline; }
 
         @media (max-width: 520px) {
@@ -256,7 +266,7 @@
             <button type="button" data-filter="active" aria-pressed="false">남은 일</button>
             <button type="button" data-filter="done" aria-pressed="false">완료</button>
         </div>
-        <input type="search" id="search" placeholder="검색  ( / )" aria-label="제목·메모 검색">
+        <input type="search" id="search" placeholder="검색  ( / )" aria-label="제목과 메모 검색">
         <select id="sort" aria-label="정렬">
             <option value="due">마감 임박순</option>
             <option value="priority">중요도순</option>
@@ -271,7 +281,7 @@
         <button type="button" class="btn" id="clear-completed">완료한 일 지우기</button>
     </div>
 
-    <p class="foot">v{{ version }} &nbsp;·&nbsp; <kbd>N</kbd> 새 할 일 &nbsp;<kbd>/</kbd> 검색</p>
+    <p class="foot">v{{ version }} &nbsp;&nbsp; <kbd>N</kbd> 새 할 일 &nbsp;<kbd>/</kbd> 검색</p>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden>
@@ -320,7 +330,7 @@
         if (n === 0) return "오늘";
         if (n === 1) return "내일";
         if (n === -1) return "어제";
-        if (n > 1 && n <= 6) return `${n}일 뒤 · ${WEEKDAYS[addDays(startOfToday(), n).getDay()]}요일`;
+        if (n > 1 && n <= 6) return `${n}일 뒤 (${WEEKDAYS[addDays(startOfToday(), n).getDay()]}요일)`;
         if (n < -1) return `${-n}일 지남`;
         return prettyDate(iso);
     }
@@ -451,7 +461,7 @@
             if (late) parts.push(bold(late, "기한이 지난 일"));
             if (dueToday) parts.push(bold(dueToday, "오늘 마감"));
             if (!parts.length) parts.push([`남은 일 `, el("strong", { textContent: `${active.length}개` })]);
-            parts.forEach((p, i) => { if (i) summary.append(" · "); summary.append(...p); });
+            parts.forEach((p, i) => { if (i) summary.append(", "); summary.append(...p); });
         }
         const done = todos.length - active.length;
         const percent = todos.length ? Math.round((done / todos.length) * 100) : 0;
