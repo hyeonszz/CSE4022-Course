@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from prometheus_fastapi_instrumentator import Instrumentator  # 추가
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Date, String, create_engine, delete, select, update
+from sqlalchemy import Date, String, create_engine, delete, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -109,6 +109,13 @@ NOT_FOUND_RESPONSE = {404: {"description": "해당 id의 할 일을 찾을 수 �
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
     return templates.TemplateResponse(request=request, name="index.html", context={"version": APP_VERSION})
+
+
+@app.get("/health", responses=DB_ERROR_RESPONSE)
+def health(db: Session = Depends(get_db)):
+    # 앱이 살아 있는지 + DB에 실제로 질의할 수 있는지 확인 (AIOps가 "앱 장애"와 "DB 장애"를 구분하는 데 사용)
+    db.execute(text("SELECT 1"))
+    return {"status": "ok"}
 
 
 @app.get("/todos", response_model=list[TodoItem], responses=DB_ERROR_RESPONSE)

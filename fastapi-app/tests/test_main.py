@@ -210,3 +210,18 @@ def test_db_failure_returns_503():
     app.dependency_overrides[get_db] = broken_db
     response = TestClient(app).get("/todos")
     assert response.status_code == 503
+
+
+def test_health_ok():
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_health_reports_db_failure():
+    def broken_db():
+        raise OperationalError("SELECT 1", {}, Exception("connection refused"))
+        yield  # pragma: no cover
+
+    app.dependency_overrides[get_db] = broken_db
+    assert TestClient(app).get("/health").status_code == 503
