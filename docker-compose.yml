@@ -138,8 +138,10 @@ services:
       - GF_ANALYTICS_CHECK_FOR_UPDATES=false
       - GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false
       - GF_PLUGINS_PREINSTALL_AUTO_UPDATE=false
+      - AIOPS_WEBHOOK_TOKEN=${AIOPS_WEBHOOK_TOKEN:?AIOPS_WEBHOOK_TOKEN 를 .env 또는 Jenkins 에서 지정하세요}   # 알림 규칙 -> aiops 웹훅 인증 (provisioning 파일에서 사용)
     volumes:
       - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro   # AIOps 알림 규칙·연락처·데이터소스를 코드로 관리
 
   node-exporter:
     image: prom/node-exporter:v1.12.1           # latest 대신 버전 고정
@@ -192,7 +194,62 @@ services:
     depends_on:
       - loki
 
+  docker-gate:                                  # Docker 소켓을 가진 유일한 서비스: 허용한 컨테이너의 조회·로그·start/restart 만 통과
+    build:
+      context: ./aiops
+      dockerfile: Dockerfile
+    image: todo-aiops:latest
+    container_name: docker-gate
+    restart: unless-stopped
+    user: "0:0"                                 # 소켓 접근용. 대신 아래로 권한을 최소화
+    command: ["uvicorn", "gate:app", "--host", "0.0.0.0", "--port", "2375"]
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      - APP_CONTAINER=${CONTAINER_NAME:-FastApi-app}
+      - DB_CONTAINER=${POSTGRES_CONTAINER_NAME:-postgres}
+    # ports 없음: compose 내부 네트워크(docker-gate:2375)로만 접근
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  aiops:                                        # 장애 감지 알림 -> 진단 -> Claude 분석 -> 자동 복구
+    build:
+      context: ./aiops
+      dockerfile: Dockerfile
+    image: todo-aiops:latest
+    container_name: aiops
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "127.0.0.1:8088:8088"                   # 서버 자신에게만 공개 (Grafana 는 내부 네트워크로 접근)
+    environment:
+      - AIOPS_WEBHOOK_TOKEN=${AIOPS_WEBHOOK_TOKEN:?AIOPS_WEBHOOK_TOKEN 를 .env 또는 Jenkins 에서 지정하세요}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}            # 없으면 Claude 분석만 건너뜀
+      - DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL:-}        # 없으면 로그로만 남김
+      - SELF_HEAL_ENABLED=${SELF_HEAL_ENABLED:-false}       # 기본은 모의 실행(dry-run)
+      - SELF_HEAL_DRY_RUN=${SELF_HEAL_DRY_RUN:-true}
+      - SELF_HEAL_ALLOW_DEPENDENCIES=${SELF_HEAL_ALLOW_DEPENDENCIES:-false}   # DB 컨테이너 자동 기동 허용 여부
+      - APP_CONTAINER=${CONTAINER_NAME:-FastApi-app}
+      - DB_CONTAINER=${POSTGRES_CONTAINER_NAME:-postgres}
+      - DOCKER_API_URL=http://docker-gate:2375
+      - PROMETHEUS_URL=http://prometheus:9090
+      - HEALTH_URL=http://fastapi-app:8000/health
+    volumes:
+      - aiops-data:/data                        # 자동 복구 횟수 기록(쿨다운)
+    tmpfs:
+      - /tmp
+    depends_on:
+      - docker-gate
+
 volumes:
+  aiops-data:
   postgres-data:
   sonarqube_data:
   sonarqube_extensions:

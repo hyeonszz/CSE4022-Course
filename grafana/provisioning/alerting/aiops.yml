@@ -1,0 +1,88 @@
+apiVersion: 1
+
+# 장애 감지 -> aiops 웹훅. 규칙은 "DB 접속 불가"와 "앱 수집 실패(먹통·중지 포함)" 두 가지다.
+# 원인 진단과 복구는 규칙이 아니라 aiops 웹훅이 컨테이너 상태를 직접 확인해 결정한다.
+# 알림 정책(트리)은 건드리지 않는다: 이미 있는 정책을 덮어쓰지 않도록 규칙마다 수신자를 직접 지정한다.
+
+contactPoints:
+  - orgId: 1
+    name: aiops-webhook
+    receivers:
+      - uid: aiops-webhook
+        type: webhook
+        settings:
+          url: http://aiops:8088/webhook
+          httpMethod: POST
+          authorization_scheme: Bearer
+          authorization_credentials: ${AIOPS_WEBHOOK_TOKEN}
+        disableResolveMessage: true   # 복구 알림은 분석할 필요가 없어 보내지 않는다
+
+groups:
+  - orgId: 1
+    name: todo-aiops
+    folder: AIOps
+    interval: 10s
+    rules:
+      - uid: todo-db-down
+        title: todo-db-down
+        condition: C
+        for: 20s
+        noDataState: Alerting       # exporter 자체가 사라져도 장애로 본다
+        execErrState: Error
+        labels:
+          aiops: "true"
+        notification_settings:
+          receiver: aiops-webhook
+          group_wait: 5s
+          group_interval: 1m
+          repeat_interval: 30m
+        annotations:
+          summary: PostgreSQL 에 접속할 수 없습니다 (pg_up < 1)
+        data:
+          - refId: A
+            relativeTimeRange: { from: 120, to: 0 }
+            datasourceUid: aiops-prometheus
+            model: { refId: A, expr: 'max(pg_up{job="postgres"})', instant: true, intervalMs: 1000, maxDataPoints: 43200 }
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last, settings: { mode: dropNN } }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+
+      - uid: todo-app-down
+        title: todo-app-down
+        condition: C
+        for: 20s
+        noDataState: Alerting
+        execErrState: Error
+        labels:
+          aiops: "true"
+        notification_settings:
+          receiver: aiops-webhook
+          group_wait: 5s
+          group_interval: 1m
+          repeat_interval: 30m
+        annotations:
+          summary: 앱(FastAPI) 지표를 수집할 수 없습니다 (up < 1)
+        data:
+          - refId: A
+            relativeTimeRange: { from: 120, to: 0 }
+            datasourceUid: aiops-prometheus
+            model: { refId: A, expr: 'max(up{job="fastapi"})', instant: true, intervalMs: 1000, maxDataPoints: 43200 }
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last, settings: { mode: dropNN } }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: lt, params: [1] }

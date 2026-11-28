@@ -1,0 +1,11 @@
+apiVersion: 1
+
+# AIOps 알림 규칙 전용 데이터소스. 기존에 화면에서 만든 데이터소스와 이름·uid 가 겹치지 않는다.
+datasources:
+  - name: Prometheus (AIOps)
+    uid: aiops-prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: false
+    editable: false
