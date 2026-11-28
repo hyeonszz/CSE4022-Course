@@ -189,8 +189,10 @@ async def analyze(client: httpx.AsyncClient, diagnosis, logs: dict[str, list[str
         text = "\n".join(part["text"] for part in response.json()["content"] if part["type"] == "text").strip()
         if text:
             return "\n\n**Claude 분석**\n" + text[:900]
-    except (httpx.HTTPError, ValueError, KeyError, TypeError):
-        pass
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+        # 실패 이유를 남긴다(예외 종류와 HTTP 상태만. 요청 주소·본문·키는 기록하지 않음)
+        status = getattr(getattr(error, "response", None), "status_code", None)
+        logger.warning("Claude 분석 실패: %s (HTTP %s)", type(error).__name__, status)
     return "\n\n(Claude 분석을 가져오지 못했습니다. 위 진단은 규칙으로 확정된 내용입니다.)"
 
 

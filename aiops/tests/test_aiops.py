@@ -65,6 +65,12 @@ def test_high_error_rate_is_degraded_with_low_confidence():
     assert (diagnosis.kind, diagnosis.confidence) == ("service_degraded", "낮음")
 
 
+def test_few_requests_do_not_trigger_degraded_diagnosis():
+    # 요청 10건뿐이면 p95 가 1초로 나와도 표본이 적어 "서비스 저하"로 진단하지 않는다
+    diagnosis = classify(ALL_UP, OK, {"requests_5m": 10, "errors_5m": 0, "p95_seconds": 1.0})
+    assert diagnosis.kind == "healthy"
+
+
 def test_everything_normal_is_healthy():
     assert classify(ALL_UP, OK, {"requests_5m": 100, "errors_5m": 0, "p95_seconds": 0.05}).kind == "healthy"
 

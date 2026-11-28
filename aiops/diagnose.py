@@ -8,6 +8,8 @@ from dataclasses import asdict, dataclass, field
 
 from config import LABELS
 
+MIN_REQUESTS = 20  # 오류율·지연으로 "서비스 저하"를 판단하기 위한 최근 5분 최소 요청 수
+
 PROBE_TEXT = {
     "ok": "/health 응답 정상",
     "http_error": "/health 가 5xx 응답 (앱은 응답하지만 DB 질의 실패)",
@@ -127,7 +129,8 @@ def classify(containers: dict[str, dict | None], probe: dict, metrics: dict[str,
         )
 
     # 6) 모두 실행 중인데 오류율·지연이 높음
-    if (requests and errors / requests >= 0.05) or (p95 is not None and p95 >= 0.5):
+    # 요청이 적으면 p95·오류율이 한두 건에 크게 흔들려 오진하므로, 표본이 20건 이상일 때만 판단한다
+    if requests >= MIN_REQUESTS and (errors / requests >= 0.05 or (p95 is not None and p95 >= 0.5)):
         return Diagnosis(
             "service_degraded", "서비스는 살아 있으나 오류율 또는 지연이 높음", "낮음",
             facts=facts, missing=missing + ["오류·지연의 원인(로그, 느린 엔드포인트 분석)"],
