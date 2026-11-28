@@ -126,10 +126,11 @@ async def collect_logs(client: httpx.AsyncClient) -> dict[str, list[str]]:
     return result
 
 
-def render_detection(alert_names: str, diagnosis, plan: Remediation) -> str:
+def render_report(alert_names: str, diagnosis, remediation: Remediation | None = None) -> str:
+    """Discord 알림 본문. 구성(판단 / 감지 근거 / 확인하지 못한 항목 / 자동 복구 / 추가 확인 사항)은 팀 프로젝트 SlotLock의 알림 형식을 따랐다."""
     lines = [
-        "**장애 감지**",
-        f"> `{alert_names[:200]}`",
+        "**🚨 To-Do 장애 감지**",
+        f"> `{alert_names[:250]}`",
         "",
         "**판단**",
         f"- {diagnosis.title}",
@@ -138,30 +139,28 @@ def render_detection(alert_names: str, diagnosis, plan: Remediation) -> str:
     for heading, items in (("감지 근거", diagnosis.facts), ("확인하지 못한 항목", diagnosis.missing)):
         if items:
             lines += ["", f"**{heading}**", *[f"- {item}" for item in items]]
-    status = {"planned": "자동 복구 예정", "dry_run": "모의 실행(dry-run): 실제 복구는 하지 않음",
-              "skipped": "자동 복구 생략", "blocked": "자동 복구 차단"}.get(plan.status, plan.status)
-    lines += ["", "**자동 복구 계획**", f"- {status}"]
-    if plan.targets:
-        lines.append(f"- 대상: `{', '.join(plan.targets)}` ({plan.action})")
-    if plan.reason:
-        lines.append(f"- 설명: {plan.reason}")
+    if remediation:
+        status = {
+            "executed": "✅ 복구 완료",
+            "planned": "🟡 복구 예정",
+            "dry_run": "🧪 모의 실행",
+            "skipped": "⏭️ 자동 복구 생략",
+            "blocked": "⛔ 자동 복구 차단",
+            "failed": "❌ 자동 복구 실패",
+        }.get(remediation.status, remediation.status)
+        lines += ["", "**자동 복구**", f"- 결과: **{status}**"]
+        if remediation.action:
+            action = "서비스 기동" if remediation.action == "start" else "서비스 재시작" if remediation.action == "restart" else remediation.action
+            lines.append(f"- 실행 작업: **{action}**")
+        if remediation.targets:
+            lines.append(f"- 대상: `{', '.join(remediation.targets)}`")
+        if remediation.verification:
+            lines.append(f"- 복구 검증: **{remediation.verification}**")
+        if remediation.reason:
+            lines.append(f"- 설명: {remediation.reason}")
     if diagnosis.checks:
         lines += ["", "**추가 확인 사항**", *[f"- {item}" for item in diagnosis.checks]]
     return "\n".join(lines)
-
-
-def render_result(result: Remediation, analysis: str) -> str:
-    lines = []
-    if result.status in {"executed", "failed", "blocked"}:
-        label = {"executed": "복구 완료", "failed": "자동 복구 실패", "blocked": "자동 복구 차단"}[result.status]
-        lines += [f"**{label}**"]
-        if result.targets:
-            lines.append(f"- 대상: `{', '.join(result.targets)}` ({result.action})")
-        if result.verification:
-            lines.append(f"- 복구 검증: **{result.verification}**")
-        if result.reason:
-            lines.append(f"- 설명: {result.reason}")
-    return "\n".join(lines) + analysis
 
 
 async def analyze(client: httpx.AsyncClient, diagnosis, logs: dict[str, list[str]]) -> str:
@@ -219,15 +218,15 @@ async def handle(alert_names: str) -> dict:
         )
         diagnosis = classify(dict(zip(names, states)), probe, metrics)
         plan = choose(diagnosis)
-        deliveries = [await deliver(client, render_detection(alert_names, diagnosis, plan))]
-
         health_url = env("HEALTH_URL", "http://fastapi-app:8000/health")
+        # 복구와 Claude 분석을 동시에 진행하고, 결과를 한 메시지로 묶어 보낸다
         result, analysis = await asyncio.gather(
             execute(plan, diagnosis, client, health_url), analyze(client, diagnosis, logs)
         )
-        followup = render_result(result, analysis)
-        if followup.strip():
-            deliveries.append(await deliver(client, followup))
+        report = render_report(alert_names, diagnosis, result)
+        if len(report) + len(analysis) > 1900:  # Discord 글자 수 한도: 진단 쪽을 줄여 Claude 분석이 잘리지 않게 한다
+            report = report[: max(0, 1900 - len(analysis) - 1)] + "…"
+        deliveries = [await deliver(client, report + analysis)]
         LAST.clear()
         LAST.update({
             "at": time.strftime("%Y-%m-%d %H:%M:%S"), "alerts": alert_names,

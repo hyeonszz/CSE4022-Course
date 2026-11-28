@@ -292,3 +292,27 @@ def test_httpx_request_urls_are_not_logged():
     import webhook  # noqa: F401
 
     assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
+
+
+# ── 알림 본문 ─────────────────────────────────────────
+
+def test_report_follows_team_template_sections():
+    import webhook
+
+    diagnosis = classify(containers(db=DOWN), {"status": "http_error"}, {})
+    plan = remediate.Remediation("executed", "start", ["postgres"], "DB 컨테이너 기동", "컨테이너 실행 + /health 200 응답 확인")
+    report = webhook.render_report("todo-db-down", diagnosis, plan)
+    for expected in ("🚨 To-Do 장애 감지", "**판단**", "**감지 근거**", "**확인하지 못한 항목**",
+                     "**자동 복구**", "✅ 복구 완료", "서비스 기동", "`postgres`", "**추가 확인 사항**"):
+        assert expected in report
+    assert report.index("**판단**") < report.index("**자동 복구**") < report.index("**추가 확인 사항**")
+
+
+@pytest.mark.parametrize("status,label", [
+    ("dry_run", "🧪 모의 실행"), ("skipped", "⏭️ 자동 복구 생략"), ("blocked", "⛔ 자동 복구 차단"), ("failed", "❌ 자동 복구 실패"),
+])
+def test_report_shows_each_remediation_status(status, label):
+    import webhook
+
+    diagnosis = classify(ALL_UP, OK, {})
+    assert label in webhook.render_report("x", diagnosis, remediate.Remediation(status))
