@@ -14,6 +14,44 @@ services:
       - ALL                       # 불필요한 커널 권한 모두 제거
     environment:
       - PYTHONUNBUFFERED=1        # 로그를 버퍼링 없이 바로 stdout으로 출력 (Alloy가 수집)
+      - DATABASE_URL=postgresql+psycopg://todo:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 를 .env 또는 Jenkins 에서 지정하세요}@postgres:5432/todo
+    depends_on:
+      postgres:
+        condition: service_healthy    # DB가 준비된 뒤에 앱 시작
+
+  postgres:                                     # 할 일 데이터 저장소 (todo.json 대체)
+    image: postgres:17.6-alpine                 # 버전 고정
+    container_name: ${POSTGRES_CONTAINER_NAME:-postgres}
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - POSTGRES_DB=todo
+      - POSTGRES_USER=todo
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 를 .env 또는 Jenkins 에서 지정하세요}
+    # ports 없음: compose 내부 네트워크(postgres:5432)로만 접근, 외부 노출 금지
+    volumes:
+      - postgres-data:/var/lib/postgresql/data  # 컨테이너를 재생성해도 데이터 유지
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U todo -d todo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres-exporter:                            # Prometheus 용 DB 지표 (연결 수, 트랜잭션 등)
+    image: prometheuscommunity/postgres-exporter:v0.17.1
+    container_name: postgres-exporter
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      - DATA_SOURCE_NAME=postgresql://todo:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 를 .env 또는 Jenkins 에서 지정하세요}@postgres:5432/todo?sslmode=disable
+    # ports 없음: Prometheus가 내부 네트워크(postgres-exporter:9187)로 수집
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   jmeter:
     build:
@@ -155,6 +193,7 @@ services:
       - loki
 
 volumes:
+  postgres-data:
   sonarqube_data:
   sonarqube_extensions:
   sonarqube_logs:
