@@ -8,3 +8,5 @@ pytest-html>=4.2.0
 httpx2>=2.13.1            # FastAPI TestClient용 HTTP 클라이언트 (httpx는 deprecated)
 prometheus-fastapi-instrumentator>=8.1.0   # Starlette 1.x 지원 버전
 prometheus-client>=0.26.0
+sqlalchemy>=2.0.36                           # ORM (PostgreSQL/SQLite 공통)
+psycopg[binary]>=3.2.3                       # PostgreSQL 드라이버

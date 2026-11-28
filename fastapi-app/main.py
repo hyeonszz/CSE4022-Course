@@ -1,23 +1,66 @@
-import json
 import logging
+import os
 import sys
 import time
+from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request, status
-from fastapi.responses import HTMLResponse
+from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from prometheus_fastapi_instrumentator import Instrumentator  # 추가
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import Date, String, create_engine, delete, select, update
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 
 BASE_DIR = Path(__file__).resolve().parent
-TODO_FILE = BASE_DIR / "todo.json"
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
-APP_VERSION = "8.0.0"
-app = FastAPI(title="Todo List", version=APP_VERSION)
+APP_VERSION = "9.0.0"
+
+# DB 접속 정보는 환경변수로 주입 (compose/Jenkins가 PostgreSQL 주소를 넘김). 없으면 로컬 SQLite 파일 사용
+DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite:///{BASE_DIR / 'todo.db'}")
+engine = create_engine(DATABASE_URL, pool_pre_ping=True)  # pool_pre_ping: 끊어진 연결을 자동 감지
+SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Todo(Base):
+    __tablename__ = "todos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(String(500), default="")
+    completed: Mapped[bool] = mapped_column(default=False)
+    priority: Mapped[str] = mapped_column(String(10), default="normal")
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    Base.metadata.create_all(engine)  # 테이블이 없으면 생성 (있으면 그대로 둠)
+    yield
+
+
+app = FastAPI(title="Todo List", version=APP_VERSION, lifespan=lifespan)
+
+
+def get_db():
+    with SessionLocal() as db:
+        yield db
+
+
+@app.exception_handler(SQLAlchemyError)
+async def db_error_handler(request: Request, exc: SQLAlchemyError):
+    custom_logger.error("DB error on %s %s: %s", request.method, request.url.path, exc.__class__.__name__)
+    return JSONResponse(status_code=503, content={"detail": "데이터베이스에 연결할 수 없습니다."})
+
 
 # Prometheus 메트릭 엔드포인트(/metrics): 요청 수·응답 시간 등을 자동 수집
 Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
@@ -55,27 +98,12 @@ class TodoIn(BaseModel):
 
 
 class TodoItem(TodoIn):
+    model_config = ConfigDict(from_attributes=True)  # SQLAlchemy 객체를 그대로 응답 모델로 변환
     id: int
 
 
-def ensure_todo_file() -> None:
-    if not TODO_FILE.exists():
-        TODO_FILE.write_text("[]", encoding="utf-8")
-
-
-def read_todos() -> list[dict]:
-    ensure_todo_file()
-    try:
-        data = json.loads(TODO_FILE.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as error:
-        raise HTTPException(status_code=500, detail="todo.json 파일 형식이 올바르지 않습니다.") from error
-    if not isinstance(data, list):
-        raise HTTPException(status_code=500, detail="todo.json은 배열 형식이어야 합니다.")
-    return data
-
-
-def write_todos(todos: list[dict]) -> None:
-    TODO_FILE.write_text(json.dumps(todos, ensure_ascii=False, indent=2), encoding="utf-8")
+DB_ERROR_RESPONSE = {503: {"description": "데이터베이스에 연결할 수 없는 경우"}}
+NOT_FOUND_RESPONSE = {404: {"description": "해당 id의 할 일을 찾을 수 없는 경우"}}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -83,86 +111,61 @@ def home(request: Request):
     return templates.TemplateResponse(request=request, name="index.html", context={"version": APP_VERSION})
 
 
-@app.get(
-    "/todos",
-    response_model=list[TodoItem],
-    responses={500: {"description": "todo.json 파일이 손상되어 읽을 수 없는 경우"}},
-)
-def list_todos():
-    # 이전 버전의 데이터에 description·priority가 없어도 화면에서 정상 표시한다.
-    return [{"description": "", "priority": "normal", "due_date": None, **item} for item in read_todos()]
+@app.get("/todos", response_model=list[TodoItem], responses=DB_ERROR_RESPONSE)
+def list_todos(db: Session = Depends(get_db)):
+    return db.scalars(select(Todo).order_by(Todo.id)).all()
 
 
 @app.post(
     "/todos",
     response_model=TodoItem,
     status_code=status.HTTP_201_CREATED,
-    responses={500: {"description": "todo.json 파일이 손상되어 읽을 수 없는 경우"}},
+    responses=DB_ERROR_RESPONSE,
 )
-def create_todo(todo: TodoIn):
-    todos = read_todos()
-    next_id = max((item.get("id", 0) for item in todos), default=0) + 1
-    new_todo = {"id": next_id, **todo.model_dump(mode="json")}
-    todos.append(new_todo)
-    write_todos(todos)
+def create_todo(todo: TodoIn, db: Session = Depends(get_db)):
+    new_todo = Todo(**todo.model_dump())
+    db.add(new_todo)
+    db.commit()
     return new_todo
 
 
 @app.put(
     "/todos/{todo_id}",
     response_model=TodoItem,
-    responses={
-        404: {"description": "해당 id의 할 일을 찾을 수 없는 경우"},
-        500: {"description": "todo.json 파일이 손상되어 읽을 수 없는 경우"},
-    },
+    responses={**NOT_FOUND_RESPONSE, **DB_ERROR_RESPONSE},
 )
-def update_todo(todo_id: int, todo: TodoIn):
-    todos = read_todos()
-    for index, item in enumerate(todos):
-        if item.get("id") == todo_id:
-            updated_todo = {"id": todo_id, **todo.model_dump(mode="json")}
-            todos[index] = updated_todo
-            write_todos(todos)
-            return updated_todo
-    raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다.")
+def update_todo(todo_id: int, todo: TodoIn, db: Session = Depends(get_db)):
+    item = db.get(Todo, todo_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다.")
+    for field, value in todo.model_dump().items():
+        setattr(item, field, value)
+    db.commit()
+    return item
 
 
-@app.patch(
-    "/todos/complete-all",
-    responses={500: {"description": "todo.json 파일이 손상되어 읽을 수 없는 경우"}},
-)
-def complete_all_todos():
-    todos = read_todos()
-    updated_count = sum(1 for item in todos if not item.get("completed", False))
-    for item in todos:
-        item["completed"] = True
-    write_todos(todos)
-    return {"updated": updated_count}
+@app.patch("/todos/complete-all", responses=DB_ERROR_RESPONSE)
+def complete_all_todos(db: Session = Depends(get_db)):
+    result = db.execute(update(Todo).where(Todo.completed.is_(False)).values(completed=True))
+    db.commit()
+    return {"updated": result.rowcount}
 
 
-@app.delete(
-    "/todos/completed",
-    responses={500: {"description": "todo.json 파일이 손상되어 읽을 수 없는 경우"}},
-)
-def delete_completed_todos():
-    todos = read_todos()
-    remaining_todos = [item for item in todos if not item.get("completed", False)]
-    deleted_count = len(todos) - len(remaining_todos)
-    write_todos(remaining_todos)
-    return {"deleted": deleted_count}
+@app.delete("/todos/completed", responses=DB_ERROR_RESPONSE)
+def delete_completed_todos(db: Session = Depends(get_db)):
+    result = db.execute(delete(Todo).where(Todo.completed.is_(True)))
+    db.commit()
+    return {"deleted": result.rowcount}
 
 
 @app.delete(
     "/todos/{todo_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses={
-        404: {"description": "해당 id의 할 일을 찾을 수 없는 경우"},
-        500: {"description": "todo.json 파일이 손상되어 읽을 수 없는 경우"},
-    },
+    responses={**NOT_FOUND_RESPONSE, **DB_ERROR_RESPONSE},
 )
-def delete_todo(todo_id: int):
-    todos = read_todos()
-    remaining_todos = [item for item in todos if item.get("id") != todo_id]
-    if len(remaining_todos) == len(todos):
+def delete_todo(todo_id: int, db: Session = Depends(get_db)):
+    item = db.get(Todo, todo_id)
+    if item is None:
         raise HTTPException(status_code=404, detail="할 일을 찾을 수 없습니다.")
-    write_todos(remaining_todos)
+    db.delete(item)
+    db.commit()
