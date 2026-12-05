@@ -19,7 +19,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sess
 
 BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
-APP_VERSION = "9.0.0"
+APP_VERSION = "10.0.0"
 
 # DB 접속 정보는 환경변수로 주입 (compose/Jenkins가 PostgreSQL 주소를 넘김). 없으면 로컬 SQLite 파일 사용
 DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite:///{BASE_DIR / 'todo.db'}")
