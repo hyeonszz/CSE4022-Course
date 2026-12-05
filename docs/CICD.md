@@ -60,3 +60,6 @@ Build Now를 한 번 누릅니다. 이후부터는 `Jenkinsfile`의 `pollSCM`이
 - **PR 단계 검사:** PR이 열릴 때의 테스트는 돌지 않습니다. 합쳐진 뒤(main)에만 실행됩니다. PR마다 검사하려면 Multibranch Pipeline과 GitHub 접근 토큰이 필요합니다.
 - **자동 롤백:** 배포가 실패하면 알림만 가고 이전 버전으로 되돌리지는 않습니다. 앱 장애는 AIOps가 감지해 복구를 시도합니다.
 - **통합 테스트:** 배포 후 API 테스트(`tests_integration`)는 포함하지 않았습니다. 상태 확인은 `/health`로 합니다.
+
+## 운영 기록
+- 2026-12-06 Jenkins `todo-cicd` 첫 수동 빌드 성공. 이후 main에 새 커밋이 생기면 자동 시작되는지 확인함
